@@ -1,0 +1,114 @@
+<!doctype html>
+<html>
+<head>
+<meta charset='utf-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1'>
+<title>RouteWise</title>
+<script src='https://cdn.tailwindcss.com'></script>
+<script src='https://cdn.jsdelivr.net/npm/chart.js'></script>
+</head>
+<body class='bg-slate-950 text-slate-200 min-h-screen p-6'>
+<div class='max-w-6xl mx-auto space-y-6'>
+  <header>
+    <h1 class='text-2xl font-bold'>RouteWise</h1>
+    <p class='text-slate-400 text-sm'>Resilient LLM gateway - live control room</p>
+  </header>
+
+  <section id='kpis' class='grid grid-cols-2 md:grid-cols-4 gap-4'></section>
+
+  <section>
+    <h2 class='font-semibold mb-2'>Provider health</h2>
+    <div id='providers' class='grid grid-cols-2 md:grid-cols-4 gap-4'></div>
+  </section>
+
+  <section class='grid md:grid-cols-3 gap-4'>
+    <div class='bg-slate-900 rounded-xl p-4'>
+      <h2 class='font-semibold mb-2'>Traffic share</h2>
+      <canvas id='cv'></canvas>
+    </div>
+    <div class='md:col-span-2 bg-slate-900 rounded-xl p-4 space-y-3'>
+      <h2 class='font-semibold'>Playground</h2>
+      <div class='flex gap-2 flex-wrap'>
+        <select id='key' class='bg-slate-800 rounded p-2'>
+          <option value='key-research'>research team</option>
+          <option value='key-support'>support team</option>
+        </select>
+        <select id='strategy' class='bg-slate-800 rounded p-2'>
+          <option>priority</option><option>cheapest</option><option>fastest</option>
+        </select>
+        <label class='flex items-center gap-1 text-sm'><input id='cache' type='checkbox'> use cache</label>
+      </div>
+      <textarea id='q' rows='3' class='w-full bg-slate-800 rounded p-2' placeholder='Ask anything...'>Explain circuit breakers in one sentence</textarea>
+      <button onclick='send()' class='bg-indigo-600 hover:bg-indigo-500 rounded px-4 py-2'>Send</button>
+      <pre id='out' class='bg-slate-950 rounded p-3 text-xs overflow-auto max-h-48'></pre>
+    </div>
+  </section>
+
+  <section class='bg-slate-900 rounded-xl p-4 overflow-x-auto'>
+    <h2 class='font-semibold mb-2'>Recent requests</h2>
+    <table class='w-full text-sm'>
+      <thead class='text-slate-400 text-left'><tr><th>Time</th><th>Team</th><th>Provider</th><th>Status</th><th>Latency</th><th>Cost</th></tr></thead>
+      <tbody id='rows'></tbody>
+    </table>
+  </section>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const card = (t, v) => `<div class='bg-slate-900 rounded-xl p-4'><div class='text-slate-400 text-xs'>${t}</div><div class='text-2xl font-bold'>${v}</div></div>`;
+const colors = { closed: 'text-emerald-400', 'half-open': 'text-amber-400', open: 'text-red-400' };
+let chart;
+
+async function refresh() {
+  const [s, p] = await Promise.all([
+    fetch('/api/stats').then(r => r.json()),
+    fetch('/api/providers').then(r => r.json())
+  ]);
+  $('kpis').innerHTML = card('Total requests', s.total_requests)
+    + card('Total spend', '$' + s.total_cost.toFixed(5))
+    + s.teams.map(t => card(t.name + ' budget', `$${t.spent.toFixed(5)} / $${t.budget}`)).join('');
+
+  $('providers').innerHTML = p.map(x => `
+    <div class='bg-slate-900 rounded-xl p-4 ${x.available ? '' : 'opacity-40'}'>
+      <div class='flex justify-between'><b>${x.name}</b>
+        <span class='${x.chaos ? 'text-red-400' : colors[x.state]}'>${x.chaos ? 'KILLED' : x.state}</span></div>
+      <div class='text-xs text-slate-400 my-2'>${x.available ? 'avg ' + (x.avg_ms ?? '-') + ' ms' : 'no API key'}</div>
+      <button onclick="chaos('${x.name}')" class='text-xs bg-slate-800 hover:bg-slate-700 rounded px-2 py-1'>${x.chaos ? 'Revive' : 'Kill'}</button>
+    </div>`).join('');
+
+  const labels = s.by_provider.map(x => x.provider);
+  const data = s.by_provider.map(x => x.count);
+  if (!chart) {
+    chart = new Chart($('cv'), { type: 'doughnut', data: { labels, datasets: [{ data }] } });
+  } else {
+    chart.data.labels = labels; chart.data.datasets[0].data = data; chart.update();
+  }
+
+  $('rows').innerHTML = s.recent.map(x => `<tr class='border-t border-slate-800'>
+    <td>${new Date(x.ts * 1000).toLocaleTimeString()}</td><td>${x.team}</td><td>${x.provider}</td>
+    <td class='${x.ok ? 'text-emerald-400' : 'text-red-400'}'>${x.ok ? 'ok' : 'failed'}</td>
+    <td>${Math.round(x.latency_ms)} ms</td><td>$${x.cost.toFixed(6)}</td></tr>`).join('');
+}
+
+async function chaos(name) { await fetch('/api/chaos/' + name, { method: 'POST' }); refresh(); }
+
+async function send() {
+  $('out').textContent = 'Sending...';
+  const res = await fetch('/v1/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-api-key': $('key').value },
+    body: JSON.stringify({
+      messages: [{ role: 'user', content: $('q').value }],
+      strategy: $('strategy').value,
+      use_cache: $('cache').checked
+    })
+  });
+  $('out').textContent = res.status + '\n' + JSON.stringify(await res.json(), null, 2);
+  refresh();
+}
+
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>
