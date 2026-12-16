@@ -22,23 +22,18 @@ RouteWise is a fault-tolerant LLM routing gateway built with **FastAPI**, **Redi
 ### 1. Start Redis
 ```bash
 docker compose up -d
+```
 
-
-
-
-## 2. Install Dependencies & Run Server
+### 2. Install Dependencies & Run Server
+```bash
 python -m venv .venv
 .venv\Scripts\Activate.ps1   # Windows PowerShell
 pip install -r requirements.txt
 uvicorn main:app --reload
+```
 
-
-##3. Open Dashboard & Run Load Test
-Live Dashboard: http://localhost:8000
-
-Swagger API Docs: http://localhost:8000/docs
-
-Prometheus Metrics: http://localhost:8000/metrics
-
-Rate-Limit Test: python load_test.py
-
+### 3. Open Dashboard & Run Load Test
+- **Live Dashboard:** `http://localhost:8000`
+- **Swagger API Docs:** `http://localhost:8000/docs`
+- **Prometheus Metrics:** `http://localhost:8000/metrics`
+- **Rate-Limit Test:** `python load_test.py`
